@@ -1,0 +1,53 @@
+services:
+  store:
+    build:
+      context: .
+      target: store
+    volumes:
+      - store_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health"]
+      interval: 3s
+      timeout: 2s
+      retries: 5
+
+  analyze:
+    build:
+      context: .
+      target: analyze
+    environment:
+      STORE_URL: http://store:8081
+    volumes:
+      - analyze_data:/data
+    depends_on:
+      store:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/health"]
+      interval: 3s
+      timeout: 2s
+      retries: 5
+
+  gateway:
+    build:
+      context: .
+      target: gateway
+    environment:
+      STORE_URL: http://store:8081
+      ANALYZE_URL: http://analyze:8082
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      store:
+        condition: service_healthy
+      analyze:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 3s
+      timeout: 2s
+      retries: 5
+
+volumes:
+  store_data:
+  analyze_data:

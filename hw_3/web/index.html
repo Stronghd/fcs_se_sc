@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ВышBuild</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; color: #15202c; background: #f5f7fa; font: 1rem/1.5 system-ui, sans-serif; }
+        main { max-width: 66rem; margin: 2rem auto; padding: 0 1rem; }
+        section { padding: 1.25rem; margin: 1rem 0; border: 1px solid #d7dfe9;
+                  border-radius: 0.5rem; background: white; }
+        h1, h2 { margin: 0 0 0.75rem; }
+        h2 { font-size: 1.25rem; }
+        form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+        label { display: block; font-size: 0.9rem; }
+        input, button { display: block; min-height: 2.4rem; padding: 0.35rem 0.6rem;
+                        border: 1px solid #788699; border-radius: 0.25rem; font: inherit; }
+        input { max-width: 100%; }
+        button { color: #fff; background: #164d85; border-color: #164d85; cursor: pointer; }
+        button:disabled { opacity: 0.65; cursor: default; }
+        button:focus-visible, input:focus-visible { outline: 2px solid #164d85; outline-offset: 2px; }
+        p[role="status"] { margin: 0.75rem 0 0; }
+        p[role="status"]:empty { display: none; }
+        .table-scroll { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; }
+        th, td { padding: 0.5rem; border-bottom: 1px solid #d7dfe9; text-align: left; }
+        .passed { color: #18613c; }
+        .failed, .error { color: #9e2424; }
+        .not_analyzed { color: #725404; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>ВышBuild</h1>
+    <section>
+        <h2>Отправить работу</h2>
+        <form id="upload">
+            <label>ID студента
+                <input name="student_id" required maxlength="64" pattern="[A-Za-z0-9_\-]+" placeholder="student-1">
+            </label>
+            <label>ID задания
+                <input name="assignment_id" required maxlength="64" pattern="[A-Za-z0-9_\-]+" placeholder="hw-3">
+            </label>
+            <label>Исходник C++ или ZIP
+                <input name="file" type="file" required accept=".cpp,.cc,.cxx,.zip">
+            </label>
+            <button>Проверить</button>
+        </form>
+        <p id="upload-status" role="status"></p>
+    </section>
+
+    <section>
+        <h2>Сводка по заданию</h2>
+        <form id="reports">
+            <label>ID задания
+                <input name="assignment_id" required maxlength="64" pattern="[A-Za-z0-9_\-]+" placeholder="hw-3">
+            </label>
+            <button>Показать отчёты</button>
+        </form>
+        <p id="reports-status" role="status"></p>
+        <div class="table-scroll">
+            <table id="results" hidden>
+                <thead>
+                    <tr>
+                        <th scope="col">№</th>
+                        <th scope="col">Студент</th>
+                        <th scope="col">Файл</th>
+                        <th scope="col">Результат</th>
+                        <th scope="col">Детали</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<script>
+    const statusLabels = {
+        passed: 'Проверка пройдена',
+        failed: 'Проверка не пройдена',
+        not_analyzed: 'Нет отчёта'
+    };
+    const upload = document.querySelector('#upload');
+    const reports = document.querySelector('#reports');
+    const uploadStatus = document.querySelector('#upload-status');
+    const reportsStatus = document.querySelector('#reports-status');
+    const table = document.querySelector('#results');
+
+    async function requestJson(url, options) {
+        const response = await fetch(url, options);
+        const data = await response.json();
+        if (!response.ok) {
+            let message = data.error;
+            if (data.service) message += ` (${data.service})`;
+            if (data.submission_id) message += `. Сдача №${data.submission_id} сохранена`;
+            throw new Error(message);
+        }
+        return data;
+    }
+
+    upload.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const button = upload.querySelector('button');
+        button.disabled = true;
+        uploadStatus.className = '';
+        uploadStatus.textContent = 'Идёт проверка…';
+        try {
+            const fields = new FormData(upload);
+            const result = await requestJson('/submissions', { method: 'POST', body: fields });
+            uploadStatus.className = result.status;
+            uploadStatus.textContent = `Сдача №${result.submission.id}. ${statusLabels[result.status]}. ${result.report.details}`;
+            reports.elements.assignment_id.value = result.submission.assignment_id;
+            reports.requestSubmit();
+        } catch (error) {
+            uploadStatus.className = 'error';
+            uploadStatus.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    reports.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const button = reports.querySelector('button');
+        if (button.disabled) return;
+        button.disabled = true;
+        reportsStatus.className = '';
+        reportsStatus.textContent = 'Загрузка…';
+        table.hidden = true;
+        const rows = table.tBodies[0];
+        rows.replaceChildren();
+        try {
+            const id = reports.elements.assignment_id.value;
+            const summary = await requestJson(`/assignments/${encodeURIComponent(id)}/reports`);
+            const counts = summary.counts;
+            reportsStatus.textContent = summary.total
+                ? `Всего: ${summary.total}. Пройдено: ${counts.passed}. Не пройдено: ${counts.failed}. Без отчёта: ${counts.not_analyzed}.`
+                : 'По этому заданию пока нет сдач.';
+            for (const item of summary.items) {
+                const row = rows.insertRow();
+                const submission = item.submission;
+                row.insertCell().textContent = submission.id;
+                row.insertCell().textContent = submission.student_id;
+                row.insertCell().textContent = submission.filename;
+                const status = row.insertCell();
+                status.textContent = statusLabels[item.status];
+                status.className = item.status;
+                row.insertCell().textContent = item.report ? item.report.details : '—';
+            }
+            table.hidden = summary.total === 0;
+        } catch (error) {
+            reportsStatus.className = 'error';
+            reportsStatus.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+</script>
+</body>
+</html>

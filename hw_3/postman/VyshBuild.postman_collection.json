@@ -1,0 +1,122 @@
+{
+  "info": {
+    "name": "ВышBuild",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8080" },
+    { "key": "student_id", "value": "student-1" },
+    { "key": "assignment_id", "value": "hw-3" },
+    { "key": "submission_id", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Отправить исходник",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/submissions",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "student_id", "type": "text", "value": "{{student_id}}" },
+            { "key": "assignment_id", "type": "text", "value": "{{assignment_id}}" },
+            { "key": "file", "type": "file", "src": "examples/main.cpp" }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Сдача сохранена', () => pm.response.to.have.status(201));",
+              "const data = pm.response.json();",
+              "const id = data.submission ? data.submission.id : data.submission_id;",
+              "if (id) pm.collectionVariables.set('submission_id', String(id));",
+              "if (pm.response.code === 201) {",
+              "  pm.test('Отчёт относится к созданной сдаче', () => {",
+              "    pm.expect(data.report.submission_id).to.eql(data.submission.id);",
+              "    pm.expect(data.report.passed).to.be.a('boolean');",
+              "  });",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Отчёт по сдаче",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/submissions/{{submission_id}}/report"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Сдача найдена', () => pm.response.to.have.status(200));",
+              "pm.test('ID совпадает', () => {",
+              "  pm.expect(String(pm.response.json().submission.id)).to.eql(pm.variables.get('submission_id'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Сводка по заданию",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/assignments/{{assignment_id}}/reports"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Сводка получена', () => pm.response.to.have.status(200));",
+              "pm.test('Счётчики соответствуют списку', () => {",
+              "  const { counts, items, total } = pm.response.json();",
+              "  pm.expect(total).to.eql(items.length);",
+              "  pm.expect(counts.passed + counts.failed + counts.not_analyzed).to.eql(total);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Анализ сохранённой сдачи",
+      "request": {
+        "method": "POST",
+        "url": "{{base_url}}/submissions/{{submission_id}}/analyze"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Отчёт получен', () => pm.response.to.have.status(200));",
+              "pm.test('Запись относится к той же сдаче', () => {",
+              "  pm.expect(String(pm.response.json().report.submission_id)).to.eql(pm.variables.get('submission_id'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Страница ВышBuild",
+      "request": { "method": "GET", "url": "{{base_url}}/" }
+    },
+    {
+      "name": "Доступность Gateway",
+      "request": { "method": "GET", "url": "{{base_url}}/health" }
+    }
+  ]
+}
