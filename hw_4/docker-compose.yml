@@ -1,0 +1,81 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4.2
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: market
+      RABBITMQ_DEFAULT_PASS: market
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  orders:
+    build:
+      context: .
+      target: orders
+    environment:
+      PORT: "8081"
+      DB_PATH: /data/orders.db
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: market
+      RABBITMQ_PASSWORD: market
+    volumes:
+      - orders_data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  payments:
+    build:
+      context: .
+      target: payments
+    environment:
+      PORT: "8082"
+      DB_PATH: /data/payments.db
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: market
+      RABBITMQ_PASSWORD: market
+    volumes:
+      - payments_data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  gateway:
+    build:
+      context: .
+      target: gateway
+    environment:
+      PORT: "8080"
+      ORDERS_URL: http://orders:8081
+      PAYMENTS_URL: http://payments:8082
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  rabbitmq_data:
+  orders_data:
+  payments_data:
